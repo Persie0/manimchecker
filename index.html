@@ -12,31 +12,9 @@
 </head>
 <body>
   <div class="app-shell">
-    <header class="site-header">
-      <div class="brand" aria-label="Manim Checker">
-        <div class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 40 40" fill="none"><rect x="5" y="5" width="30" height="30" rx="9" stroke="currentColor" stroke-width="1.8"/><path d="M14 11v18M26 11v18M11 14h18M11 26h18" stroke="currentColor" opacity=".45" stroke-width="1.5"/><path d="m17 14 11 6-11 6V14Z" fill="currentColor"/></svg>
-        </div>
-        <div><strong>MANIM<span>CHECKER</span></strong><small>Video feedback workspace</small></div>
-      </div>
-      <div class="header-actions">
-        <div class="local-chip"><span class="local-dot"></span> Private, local review</div>
-        <button type="button" class="button button-ghost" id="newVideoBtn" title="Choose a video"> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Open video</button>
-      </div>
-    </header>
-
-    <section class="intro">
-      <div>
-        <div class="eyebrow"><span class="eyebrow-line"></span> ANIMATION REVIEW TOOL</div>
-        <h1>Find the moment.<br/><em>Leave your mark.</em></h1>
-        <p>Watch your render, pause on the details, and collect precise feedback — all in one timeline.</p>
-      </div>
-      <div class="workflow-hint"><span class="hint-step">01 <b>Watch</b></span><span class="hint-line"></span><span class="hint-step">02 <b>Annotate</b></span><span class="hint-line"></span><span class="hint-step">03 <b>Export</b></span></div>
-    </section>
-
-    <main class="workspace">
+    <main class="workspace" style="margin-top:0;padding-top:0">
       <section class="video-column" aria-label="Video reviewer">
-        <div class="section-heading"><div><span class="section-index">01 /</span><h2>Preview</h2></div><span class="video-status" id="videoStatus"><span class="status-indicator"></span> No video loaded</span></div>
+        <div class="section-heading"><div><span class="section-index">01 /</span><h2>Preview</h2></div><div style="display:flex;align-items:center;gap:10px"><button type="button" class="button button-ghost" id="newVideoBtn" title="Choose a video"> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Open video</button><span class="video-status" id="videoStatus"><span class="status-indicator"></span> No video loaded</span></div></div>
         <div class="player-card" id="dropZone">
           <div class="video-stage" id="videoStage">
             <span id="pointMarker" hidden aria-hidden="true" style="position:absolute;z-index:10;pointer-events:none;width:24px;height:24px;border:2px solid #ff5252;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 2px #fff,0 0 8px #000"></span><video id="video" preload="metadata" playsinline aria-label="Video preview"></video>
