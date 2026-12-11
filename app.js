@@ -112,7 +112,7 @@
     els.playIcon.setAttribute('fill','currentColor');
     els.playIcon.setAttribute('stroke','none');
     els.stagePlay.hidden = playing;
-    if (!editingId && capturedAt === null && document.activeElement !== els.noteText) setCapturedTime(t,false);
+    if (!editingId && capturedAt === null) setCapturedTime(t,false);
     for (const card of els.notesList.querySelectorAll('.note-card')) {
       const at = Number(card.dataset.time);
       card.classList.toggle('active',Math.abs(at-t)<.35);
@@ -257,9 +257,66 @@
     const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
+
+  // Use a separate decoder so exporting never seeks or pauses the review player.
+  const exportZip = async () => {
+    const source=videoObjectUrl, info={...fileInfo}, list=sorted().map(n=>({...n}));
+    const decoder=document.createElement('video');
+    decoder.muted=true; decoder.preload='auto';
+    const wait=(event, action)=>new Promise((resolve,reject)=>{
+      const finish=(error)=>{clearTimeout(timer);decoder.removeEventListener(event,ok);decoder.removeEventListener('error',fail);error?reject(error):resolve();};
+      const ok=()=>finish(), fail=()=>finish(new Error('Video decoding failed'));
+      const timer=setTimeout(()=>finish(new Error('Video decoding timed out')),15000);
+      decoder.addEventListener(event,ok);decoder.addEventListener('error',fail);
+      try {action();} catch(e){finish(e);}
+    });
+    const files=[], encoder=new TextEncoder();
+    const add=(name,data)=>files.push({name:encoder.encode(name),data:typeof data==='string'?encoder.encode(data):data});
+    const canvas=document.createElement('canvas');
+    const report=['# Video review — '+info.name,''];
+    els.exportBtn.disabled=true;
+    try {
+      await wait('loadeddata',()=>{decoder.src=source;decoder.load();});
+      canvas.width=decoder.videoWidth;canvas.height=decoder.videoHeight;
+      if(!canvas.width || !canvas.height) throw new Error('No video frames available');
+      const ctx=canvas.getContext('2d');
+      for(const [i,n] of list.entries()){
+        if(source!==videoObjectUrl) throw new Error('Video changed during export');
+        const target=Math.min(n.time,Math.max(0,decoder.duration-0.001));
+        if(Math.abs(decoder.currentTime-target)>0.000001) await wait('seeked',()=>{decoder.currentTime=target;});
+        ctx.drawImage(decoder,0,0);
+        const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('Screenshot failed')),'image/png'));
+        const path='screenshots/'+String(i+1).padStart(3,'0')+'-'+formatTime(n.time).replaceAll(':','-')+'.png';
+        add(path,new Uint8Array(await blob.arrayBuffer()));
+        n.screenshot=path;
+        report.push('## '+(i+1)+'. ['+formatTime(n.time)+'] — '+n.category,'',n.text,'','![Screenshot]('+path+')','');
+        toast('Extracting screenshots '+(i+1)+'/'+list.length);
+      }
+      add('observations.md',report.join('\n'));
+      add('observations.json',JSON.stringify({app:'manimchecker',version:1,video:{...info,duration:decoder.duration},notes:list},null,2));
+      // ZIP store format: PNG files are already compressed.
+      const crc32=data=>{let c=0xffffffff;for(const b of data){c^=b;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
+      const parts=[], central=[];let offset=0, centralSize=0;
+      for(const {name,data} of files){
+        const crc=crc32(data), h=new Uint8Array(30), v=new DataView(h.buffer);
+        v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint32(14,crc,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,name.length,true);
+        const c=new Uint8Array(46), w=new DataView(c.buffer);
+        w.setUint32(0,0x02014b50,true);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(8,0x800,true);w.setUint32(16,crc,true);w.setUint32(20,data.length,true);w.setUint32(24,data.length,true);w.setUint16(28,name.length,true);w.setUint32(42,offset,true);
+        parts.push(h,name,data);central.push(c,name);offset+=h.length+name.length+data.length;centralSize+=c.length+name.length;
+        if(offset+centralSize>0xffffffff-22)throw new Error('ZIP exceeds 4 GB');
+      }
+      const end=new Uint8Array(22), e=new DataView(end.buffer);
+      e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,centralSize,true);e.setUint32(16,offset,true);
+      download(new Blob([...parts,...central,end],{type:'application/zip'}),'application/zip',safeName(info.name)+'-review.zip');
+      toast('Downloaded '+list.length+' notes with screenshots.');
+    } catch(err){toast('ZIP export failed: '+err.message);}
+    finally{decoder.removeAttribute('src');decoder.load();els.exportBtn.disabled=!notes.length;}
+  };
+
   const exportNotes = () => {
     if (!fileInfo || !notes.length) return;
     const fmt=els.exportFormat.value;
+    if(fmt==='zip') return exportZip();
     const types={md:['text/markdown;charset=utf-8',asMarkdown],txt:['text/plain;charset=utf-8',asText],csv:['text/csv;charset=utf-8',asCsv],json:['application/json;charset=utf-8',asJson]};
     const entry=types[fmt] || types.md;
     download(entry[1](),entry[0],`${safeName(fileInfo.name)}-review-notes.${fmt}`);
@@ -286,7 +343,7 @@
   els.video.addEventListener('durationchange',()=>{updatePlayback();renderMarkers();});
   els.video.addEventListener('timeupdate',updatePlayback);
   els.video.addEventListener('seeked',updatePlayback);
-  els.video.addEventListener('play',updatePlayback);
+  els.video.addEventListener('play',()=>{if (!editingId) capturedAt=null; updatePlayback();});
   els.video.addEventListener('pause',updatePlayback);
   els.video.addEventListener('ended',updatePlayback);
   els.video.addEventListener('error',()=>{if(fileInfo)toast('This browser cannot play the video. Try an H.264 MP4 or WebM file.');});
@@ -311,6 +368,7 @@
   document.addEventListener('dragleave',e=>{if(!e.dataTransfer?.types.includes('Files'))return;dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)els.dropOverlay.hidden=true;});
   document.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;els.dropOverlay.hidden=true;const file=e.dataTransfer?.files[0];if(file)openVideo(file);});
   els.noteText.addEventListener('focus',()=>{if(fileInfo && capturedAt===null)setCapturedTime(els.video.currentTime,true);});
+  els.noteText.addEventListener('input',()=>{if(fileInfo && capturedAt===null)setCapturedTime(els.video.currentTime,true);});
   els.addNoteBtn.addEventListener('click',saveNote);
   els.noteText.addEventListener('keydown',e=>{if(e.key==='Enter' && (e.ctrlKey||e.metaKey)){e.preventDefault();saveNote();}});
   els.cancelEditBtn.addEventListener('click',resetComposer);
