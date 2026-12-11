@@ -11,6 +11,14 @@
   let notes = [];
   let editingId = null;
   let capturedAt = null;
+  let point = null, pointMode = false;
+  const pointBtn = byId('pointBtn'), pointMarker = byId('pointMarker');
+  const videoRect = () => {const r=els.video.getBoundingClientRect(), w=els.video.videoWidth,h=els.video.videoHeight; if(!w||!h)return null; const scale=Math.min(r.width/w,r.height/h); return {left:r.left+(r.width-w*scale)/2,top:r.top+(r.height-h*scale)/2,width:w*scale,height:h*scale};};
+  const drawPoint = () => {const r=videoRect(), stage=byId('videoStage').getBoundingClientRect();pointMarker.hidden=!point||!r;if(point&&r){pointMarker.style.left=(r.left-stage.left+point.normalizedX*r.width)+'px';pointMarker.style.top=(r.top-stage.top+point.normalizedY*r.height)+'px';}};
+  const setPointMode = enabled => {pointMode=enabled;pointBtn.setAttribute('aria-pressed',String(enabled));pointBtn.textContent=enabled?'Click video to mark…':'Mark position';els.video.style.cursor=enabled?'crosshair':'';els.stagePlay.style.pointerEvents=enabled?'none':'';};
+  const clearPoint = () => {point=null;setPointMode(false);drawPoint();};
+  const pointLabel = p => p ? 'Position: ('+p.x+', '+p.y+') px / '+p.width+'×'+p.height+'; normalized ('+p.normalizedX.toFixed(5)+', '+p.normalizedY.toFixed(5)+')' : '';
+  const normalizePoint = p => {if(!p || ![p.normalizedX,p.normalizedY,p.width,p.height].every(Number.isFinite)||p.normalizedX<0||p.normalizedX>1||p.normalizedY<0||p.normalizedY>1||p.width<=0||p.height<=0)return null;return {x:Math.min(p.width-1,Math.floor(p.normalizedX*p.width)),y:Math.min(p.height-1,Math.floor(p.normalizedY*p.height)),width:p.width,height:p.height,normalizedX:p.normalizedX,normalizedY:p.normalizedY};};
   let ascending = true;
   let toastTimer = null;
   let isScrubbing = false;
@@ -46,7 +54,7 @@
     if (!n || !validTime(Number(n.time)) || typeof n.text !== 'string') return null;
     const value = n.text.trim().slice(0, 20000);
     if (!value) return null;
-    return {id: typeof n.id === 'string' && n.id.length < 100 ? n.id : makeId(), time: bounded(Number(n.time)), text:value, category:CATEGORIES.has(n.category) ? n.category : 'Observation', createdAt:typeof n.createdAt === 'string' ? n.createdAt : new Date().toISOString()};
+    return {id: typeof n.id === 'string' && n.id.length < 100 ? n.id : makeId(), time: bounded(Number(n.time)), text:value, point:normalizePoint(n.point), category:CATEGORIES.has(n.category) ? n.category : 'Observation', createdAt:typeof n.createdAt === 'string' ? n.createdAt : new Date().toISOString()};
   };
   const makeId = () => typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : String(Date.now())+'-'+Math.random().toString(36).slice(2);
   const loadSavedNotes = () => {
@@ -62,6 +70,7 @@
   };
   const enableWorkspace = (enabled) => {
     for (const id of ['noteText','categorySelect','addNoteBtn','searchNotes','sortBtn','importBtn']) els[id].disabled = !enabled;
+    pointBtn.disabled=!enabled;
     els.videoStatus.classList.toggle('loaded',enabled);
     els.emptyState.hidden = enabled;
     els.playerControls.hidden = !enabled;
@@ -87,6 +96,7 @@
     els.speedSelect.value = '1';
     els.video.playbackRate = 1;
     capturedAt = null;
+    clearPoint();
     editingId = null;
     els.noteText.value = '';
     els.categorySelect.value = 'Observation';
@@ -120,6 +130,7 @@
   };
   const seekTo = (time) => {
     if (!fileInfo) return;
+    if(!editingId){clearPoint();capturedAt=null;}
     els.video.currentTime = bounded(time);
     updatePlayback();
   };
@@ -145,6 +156,7 @@
   const resetComposer = () => {
     editingId = null;
     capturedAt = null;
+    clearPoint();
     els.noteText.value = '';
     els.categorySelect.value = 'Observation';
     els.cancelEditBtn.hidden = true;
@@ -160,10 +172,10 @@
     const category = CATEGORIES.has(els.categorySelect.value) ? els.categorySelect.value : 'Observation';
     if (editingId) {
       const n = notes.find(n => n.id === editingId);
-      if (n) Object.assign(n,{text:value, category, time:capturedAt});
+      if (n) Object.assign(n,{text:value, category, time:capturedAt, point});
       toast('Note updated.');
     } else {
-      notes.push({id:makeId(), time:capturedAt, text:value, category, createdAt:new Date().toISOString()});
+      notes.push({id:makeId(), time:capturedAt, text:value, category, point, createdAt:new Date().toISOString()});
       toast(`Note saved at ${formatTime(capturedAt)}.`);
     }
     persist();
@@ -176,6 +188,7 @@
     els.video.pause();
     editingId = id;
     capturedAt = n.time;
+    seekTo(n.time); point=n.point||null; drawPoint();
     els.noteText.value = n.text;
     els.categorySelect.value = n.category;
     els.captureTimeDisplay.textContent = '@ '+formatTime(n.time);
@@ -228,7 +241,7 @@
       const body=document.createElement('p');body.className='note-body';body.textContent=n.text;
       const footer=document.createElement('div');footer.className='note-card-footer';
       footer.append(button('edit-note','Edit',()=>editNote(n.id)),button('remove-note','Delete',()=>deleteNote(n.id)));
-      card.append(header,body,footer);els.notesList.append(card);
+      card.append(header,body); if(n.point){const pos=document.createElement('p');pos.className='note-body';pos.textContent=pointLabel(n.point);card.append(pos);} card.append(footer);els.notesList.append(card);
     }
     renderMarkers();updatePlayback();
   };
@@ -247,10 +260,10 @@
   const sorted = () => [...notes].sort((a,b)=>a.time-b.time || a.createdAt.localeCompare(b.createdAt));
   const asMarkdown = () => {
     const list=sorted();
-    return ['# Video review — '+fileInfo.name,'',`- **Video:** ${fileInfo.name}`,`- **Duration:** ${formatTime(duration())}`,`- **Review notes:** ${list.length}`,'','## Timestamped notes','',...list.flatMap((n,i)=>[`### ${i+1}. [${formatTime(n.time)}] — ${n.category==='Fix'?'Fix needed':n.category}`,'',n.text,''])].join('\n')+'\n';
+    return ['# Video review — '+fileInfo.name,'',`- **Video:** ${fileInfo.name}`,`- **Duration:** ${formatTime(duration())}`,`- **Review notes:** ${list.length}`,'','## Timestamped notes','',...list.flatMap((n,i)=>[`### ${i+1}. [${formatTime(n.time)}] — ${n.category==='Fix'?'Fix needed':n.category}`,'',n.text,pointLabel(n.point),''])].join('\n')+'\n';
   };
   const asText = () => ['VIDEO REVIEW: '+fileInfo.name,'Duration: '+formatTime(duration()),'Notes: '+notes.length,'',...sorted().flatMap(n=>[`[${formatTime(n.time)}] (${n.category})`,n.text,''])].join('\n')+'\n';
-  const asCsv = () => ['Timestamp,Seconds,Category,Note',...sorted().map(n=>[formatTime(n.time),n.time.toFixed(3),n.category,n.text].map(quoteCsv).join(','))].join('\r\n')+'\r\n';
+  const asCsv = () => ['Timestamp,Seconds,Category,Note,X,Y,Normalized X,Normalized Y,Width,Height',...sorted().map(n=>[formatTime(n.time),n.time.toFixed(3),n.category,n.text,n.point?.x??'',n.point?.y??'',n.point?.normalizedX??'',n.point?.normalizedY??'',n.point?.width??'',n.point?.height??''].map(quoteCsv).join(','))].join('\r\n')+'\r\n';
   const asJson = () => JSON.stringify({app:'manimchecker',version:1,exportedAt:new Date().toISOString(),video:{...fileInfo,duration:duration()},notes:sorted()},null,2)+'\n';
   const download = (content,mime,name) => {
     const url=URL.createObjectURL(new Blob([content],{type:mime}));
@@ -289,7 +302,7 @@
         const path='screenshots/'+String(i+1).padStart(3,'0')+'-'+formatTime(n.time).replaceAll(':','-')+'.png';
         add(path,new Uint8Array(await blob.arrayBuffer()));
         n.screenshot=path;
-        report.push('## '+(i+1)+'. ['+formatTime(n.time)+'] — '+n.category,'',n.text,'','![Screenshot]('+path+')','');
+        report.push('## '+(i+1)+'. ['+formatTime(n.time)+'] — '+n.category,'',n.text,'',pointLabel(n.point),'','![Screenshot]('+path+')','');
         toast('Extracting screenshots '+(i+1)+'/'+list.length);
       }
       add('observations.md',report.join('\n'));
@@ -343,13 +356,16 @@
   els.video.addEventListener('durationchange',()=>{updatePlayback();renderMarkers();});
   els.video.addEventListener('timeupdate',updatePlayback);
   els.video.addEventListener('seeked',updatePlayback);
-  els.video.addEventListener('play',()=>{if (!editingId) capturedAt=null; updatePlayback();});
+  els.video.addEventListener('play',()=>{if (!editingId) {capturedAt=null;clearPoint();} updatePlayback();});
   els.video.addEventListener('pause',updatePlayback);
   els.video.addEventListener('ended',updatePlayback);
   els.video.addEventListener('error',()=>{if(fileInfo)toast('This browser cannot play the video. Try an H.264 MP4 or WebM file.');});
   els.playBtn.addEventListener('click',playPause);
   els.stagePlay.addEventListener('click',playPause);
-  els.video.addEventListener('click',playPause);
+  pointBtn.addEventListener('click',()=>{if(pointMode){setPointMode(false);return;} if(point){clearPoint();return;} els.video.pause();setPointMode(true);});
+  els.video.addEventListener('click',e=>{if(!pointMode){playPause();return;}const r=videoRect();if(!r)return;const x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;if(x<0||x>1||y<0||y>1){toast('Click inside the video image.');return;}point=normalizePoint({normalizedX:x,normalizedY:y,width:els.video.videoWidth,height:els.video.videoHeight});setCapturedTime(els.video.currentTime,true);setPointMode(false);pointBtn.textContent='Clear position';drawPoint();els.noteText.focus();});
+  window.addEventListener('resize',drawPoint);
+  document.addEventListener('fullscreenchange',drawPoint);
   els.backBtn.addEventListener('click',()=>stepBy(-5));
   els.forwardBtn.addEventListener('click',()=>stepBy(5));
   els.frameBackBtn.addEventListener('click',()=>frameBy(-1));
