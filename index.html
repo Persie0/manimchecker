@@ -39,7 +39,7 @@
         <div class="section-heading"><div><span class="section-index">01 /</span><h2>Preview</h2></div><span class="video-status" id="videoStatus"><span class="status-indicator"></span> No video loaded</span></div>
         <div class="player-card" id="dropZone">
           <div class="video-stage" id="videoStage">
-            <video id="video" preload="metadata" playsinline aria-label="Video preview"></video>
+            <span id="pointMarker" hidden aria-hidden="true" style="position:absolute;z-index:10;pointer-events:none;width:24px;height:24px;border:2px solid #ff5252;border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 0 2px #fff,0 0 8px #000"></span><video id="video" preload="metadata" playsinline aria-label="Video preview"></video>
             <div class="empty-state" id="emptyState">
               <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 88 88" fill="none"><rect x="13" y="17" width="62" height="52" rx="10" stroke="currentColor" stroke-width="2"/><path d="M13 31h62M27 17v14M46 17v14M64 17v14" stroke="currentColor" opacity=".5" stroke-width="2"/><path d="m35 41 20 11-20 11V41Z" fill="currentColor"/></svg></div>
               <span class="empty-kicker">YOUR REVIEW STARTS HERE</span>
@@ -87,7 +87,7 @@
         <div class="notes-card">
           <div class="composer" id="composer">
             <div class="composer-meta"><span class="input-caption">NEW ANNOTATION</span><span class="time-pill" id="captureTimeDisplay">@ 00:00.000</span></div>
-            <label class="visually-hidden" for="noteText">Note details</label>
+            <button type="button" class="button" id="pointBtn" aria-pressed="false" disabled>Mark position</button><label class="visually-hidden" for="noteText">Note details</label>
             <textarea id="noteText" placeholder="What should be fixed, changed, or reviewed?" rows="4" disabled></textarea>
             <div class="composer-footer">
               <label class="visually-hidden" for="categorySelect">Note category</label>
